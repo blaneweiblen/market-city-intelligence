@@ -18,32 +18,18 @@ const summary=(title,body)=>'<div class="empty"><span aria-hidden="true">◎</sp
 const board=()=>({overview:'picks',markets:'odds'}[location.hash.slice(1)]??(location.hash.slice(1)||'picks'));
 const titles={picks:'Top picks',categories:'Categories',odds:'Live odds',history:'Historical results',lab:'Advanced research',sources:'Sources'};
 let sources=feeds.map(row=>({...row,status:'Loading'}));
-let chartId='nyc';
 let weatherReadings=[], weatherChecked=0, category='All', tier='All', feed=null, feedError=false, fetchingFeed=false;
 
-function plotCard(id) {
-  const row=sources.find(source=>source.id===id);
-  const choices=sources.map(source=>'<option value="'+h(source.id)+'" '+(source.id===id?'selected':'')+'>'+h(source.title)+'</option>').join('');
-  return '<div class="chart-top"><div><span class="chart-name">'+h(row.provider)+'</span><div class="chart-value">'+h(number(valueOf(row),row.unit))+'</div><span class="chart-detail">'+
-    h(row.detail??row.status)+'</span></div><label><span class="sr-only">Choose source</span><select id="chart-select">'+choices+'</select></label></div>'+
-    '<div class="plot"><canvas id="source-chart" role="img" aria-label="'+h(row.title)+' trend"></canvas></div>'+
-    '<div class="chart-footer"><span>'+h(at(row.at))+'</span>'+external(row.source,'Source documentation')+'</div>';
-}
-function deskCards() {
-  return '<div id="desk-results" class="source-grid">'+desks.map(row=>'<article class="source-card desk-card" data-name="'+h(row.name.toLowerCase())+'">'+
-    '<h3>'+h(row.name)+'</h3><p>'+h(row.focus)+'</p><div class="sources-links">'+external(row.market,'Open Kalshi')+external(row.href,row.source)+'</div></article>').join('')+'</div>';
-}
 function currentCards() {
   return '<div class="source-grid">'+sources.map(row=>'<article class="source-card"><div class="pick-head"><span class="eyebrow">'+h(row.desk)+'</span>'+
     pill(row.status,row.status==='Fresh'?'good':row.status==='Loading'?'':'warn')+'</div><h3>'+h(row.title)+'</h3><strong>'+h(number(valueOf(row),row.unit))+
     '</strong><p>'+h(row.provider)+'</p><p>'+h(at(row.at))+'</p><div class="sources-links">'+external(row.source,'Documentation')+'</div></article>').join('')+'</div>';
 }
 function marketView() {
-  return heading('EXCHANGE DIRECTORY','Market explorer','Browse live listings on Kalshi and find the independent sources used to research each category.')+
+  return heading('EXCHANGE DIRECTORY','Live odds','Look up current asks, order books, recent trades and settlement on Kalshi.')+
     section('OFFICIAL MARKET LOOKUP','Inspect a contract',
       '<form id="market-form" class="filters"><label><span>Kalshi market ticker</span><input id="ticker" type="search" maxlength="100" placeholder="Enter an exact ticker" required></label>'+
-      '<button class="button" type="submit">Find official data</button></form><div id="market-link" class="market-result">'+external('https://kalshi.com/','Browse all categories on Kalshi')+'</div>')+
-    section('COVERAGE','Research desks','<div class="filters"><label><span>Filter desks</span><input id="filter-desks" type="search" placeholder="Weather, sports, energy…"></label></div>'+deskCards());
+      '<button class="button" type="submit">Find official data</button></form><div id="market-link" class="market-result">'+external('https://kalshi.com/','Browse all categories on Kalshi')+'</div>');
 }
 const cents=value=>Number.isFinite(value)?new Intl.NumberFormat('en',{maximumFractionDigits:2}).format(value*100)+'¢':'—';
 const currentMarkets=()=>feed?.rows?.filter(row=>Date.parse(row.expiresAt)>Date.now())??[];
@@ -164,43 +150,17 @@ function sourcesView() {
     external('https://docs.kalshi.com/getting_started/quick_start_market_data','Market API documentation')+external('https://docs.kalshi.com/getting_started/historical_data','Historical market data')+
     external('https://kalshi-public-docs.s3.amazonaws.com/Kalshi-Developer-Agreement.pdf','Developer Agreement')+'</div></div>');
 }
-function drawChart() {
-  const canvas=document.querySelector('#source-chart');
-  const data=sources.find(row=>row.id===chartId)?.series;
-  if(!canvas||!data?.length) return;
-  const width=canvas.clientWidth,height=canvas.clientHeight,scale=Math.min(2,devicePixelRatio);
-  if(!width||!height) return;
-  canvas.width=width*scale;canvas.height=height*scale;
-  const c=canvas.getContext('2d');
-  c.scale(scale,scale);
-  const values=data.map(point=>point.value),lo=Math.min(...values),hi=Math.max(...values);
-  const padding=Math.max(.01,(hi-lo)*.15);
-  const px=i=>10+i*(width-56)/Math.max(1,data.length-1);
-  const py=value=>12+(hi+padding-value)/(hi-lo+2*padding)*(height-30);
-  c.font='11px Consolas,monospace';
-  for(let i=0;i<5;i++){
-    const y=12+i*(height-30)/4;
-    c.strokeStyle='#2a333e';c.beginPath();c.moveTo(10,y);c.lineTo(width-45,y);c.stroke();
-    c.fillStyle='#a2adbc';c.fillText((hi+padding-i*(hi-lo+2*padding)/4).toPrecision(4),width-41,y+4);
-  }
-  c.beginPath();
-  values.forEach((point,i)=>i?c.lineTo(px(i),py(point)):c.moveTo(px(i),py(point)));
-  c.strokeStyle='#72efbe';c.lineWidth=2;c.stroke();
-}
 function render() {
   const page=board(),views={picks:picksView,categories:categoriesView,odds:marketView,history:historyView,lab:researchView,sources:sourcesView};
   const links=document.querySelectorAll('.mast nav a');
   links.forEach(a=>a.toggleAttribute('aria-current',a.hash==='#'+page));
   document.title='Market City Intelligence · '+(titles[page]??titles.picks);
   mount.innerHTML=(Object.hasOwn(views,page)?views[page]:picksView)();
-  drawChart();
 }
 window.addEventListener('hashchange',()=>{render();mount.focus({preventScroll:true});window.scrollTo(0,0);});
-window.addEventListener('resize',drawChart);
 document.addEventListener('change',event=>{
   const id=event.target.id;
-  if(id==='chart-select') chartId=event.target.value;
-  else if(id==='pick-category') category=event.target.value;
+  if(id==='pick-category') category=event.target.value;
   else if(id==='pick-tier') tier=event.target.value;
   else return;
   render();
@@ -212,9 +172,6 @@ document.addEventListener('click',event=>{
   category=choice.dataset.choose??choice.dataset.categoryPage;
   if(choice.dataset.categoryPage) location.hash='#picks';
   else {render();document.querySelector('[aria-pressed="true"]')?.focus();}
-});
-document.addEventListener('input',event=>{
-  if(event.target.id==='filter-desks') for(const row of document.querySelectorAll('[data-name]')) row.hidden=!row.dataset.name.includes(event.target.value.trim().toLowerCase());
 });
 document.addEventListener('submit',event=>{
   if(event.target.id!=='market-form') return;
