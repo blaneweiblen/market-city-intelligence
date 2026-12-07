@@ -1,6 +1,6 @@
-import {feeds,refreshFeeds} from './feeds.js';
+import {feeds,refreshFeeds} from './feeds.js?v=20261207-odds';
 import {desks} from './desks.js';
-import {weatherOdds,cashOdds} from './live-odds.js';
+import {weatherOdds,cashOdds} from './live-odds.js?v=20261207-odds';
 
 const mount=document.querySelector('#main');
 const chars={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
