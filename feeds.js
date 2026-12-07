@@ -27,7 +27,7 @@ const fiscal='https://api.fiscaldata.treasury.gov/services/api/fiscal_service';
 function treasury(id,title,desk,source,path,field,scale,unit,filter='') {
   return {id,title,desk,provider:'U.S. Treasury Fiscal Data',source,unit,cadence:hour,maxAge:7*day,
     async read(get) {
-      const params=new URLSearchParams({sort:'-record_date','page[size]':'20'});
+      const params=new URLSearchParams({sort:'-record_date','page[size]':id==='cash'?'70':'20'});
       if (filter) params.set('filter',filter);
       const {data}=await get(fiscal+path+'?'+params);
       const items=data.filter(row=>row[field]&&row[field]!=='null').reverse();

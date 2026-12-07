@@ -1,5 +1,6 @@
 import {feeds,refreshFeeds} from './feeds.js';
 import {desks} from './desks.js';
+import {weatherOdds,cashOdds} from './live-odds.js';
 
 const mount=document.querySelector('#main');
 const chars={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
@@ -7,7 +8,7 @@ const h=value=>String(value??'').replace(/[&<>"']/g,char=>chars[char]);
 const format=new Intl.DateTimeFormat('en',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'UTC'});
 const at=value=>Number.isFinite(Date.parse(value))?format.format(new Date(value))+' UTC':'—';
 const pct=value=>Number.isFinite(value)?(100*value).toFixed(1)+'%':'—';
-const valueOf=row=>row.series?.at(-1)?.value;
+const valueOf=row=>row.desk==='Weather'?row.series?.[0]?.value:row.series?.at(-1)?.value;
 const number=(n,unit)=>Number.isFinite(n)?new Intl.NumberFormat('en',{maximumFractionDigits:2}).format(n)+(unit==='°F'?'':' ')+unit:'—';
 const external=(url,label)=>'<a class="out" href="'+h(url)+'" target="_blank" rel="noopener noreferrer">'+h(label)+'</a>';
 const pill=(value,kind='')=>'<span class="tag '+kind+'">'+h(value)+'</span>';
@@ -18,7 +19,7 @@ const board=()=>location.hash.slice(1)||'overview';
 const titles={overview:'Overview',markets:'Markets',picks:'Research picks',lab:'Research lab',sources:'Sources'};
 let sources=feeds.map(row=>({...row,status:'Loading'}));
 let chartId='nyc';
-let seen=null;
+let seen=null, weatherReadings=[], weatherChecked=0;
 
 function plotCard(id) {
   const row=sources.find(source=>source.id===id);
@@ -51,10 +52,27 @@ function picksView() {
       '<div class="market-result"><a class="button accent" href="#markets">Explore official markets</a></div>')+
     section('EVIDENCE TIERS','How ideas are classified','<dl class="provenance levels"><div><dt>Exploratory</dt><dd>Mapped idea with timestamped evidence and prospective validation pending.</dd></div><div><dt>High probability</dt><dd>High estimated outcome probability. Expected value depends on the executable price.</dd></div><div><dt>Potential positive EV</dt><dd>Price and fees fit inside a conservative probability bound under stated assumptions.</dd></div><div><dt>Independently validated</dt><dd>Separate forecast and later-quote economic cohorts meet prespecified criteria.</dd></div></dl>');
 }
+function liveWeather() {
+  return weatherReadings.length?'<div class="source-grid">'+weatherReadings.map(row=>'<article class="source-card"><h3>'+h(row.city)+'</h3><p>'+
+    'Hourly model maximum reaches '+h(row.threshold)+'°F on '+h(row.target)+' · '+h(row.timezone)+'</p><strong>'+pct(row.probability)+'</strong><p>'+
+    row.members+' NOAA GFS ensemble members</p></article>').join('')+'</div>':
+    summary('Weather ensemble pending','The current ensemble calculation becomes available when the publisher returns complete paths.');
+}
+function liveEconomics() {
+  const cash=cashOdds(sources.find(row=>row.id==='cash'));
+  return cash?'<div class="lab-body"><p>Estimated chance that the next published Treasury operating opening cash balance exceeds the most recent '+h(number(cash.strike,'B USD'))+
+    ' reading.</p><div class="lab-stats"><span>Model estimate <strong>'+pct(cash.probability)+'</strong></span><span>Last dated record <strong>'+h(at(cash.asOf))+
+    '</strong></span><span>Prequential errors <strong>'+cash.residualCount+'</strong></span></div><p>Exploratory estimate from published Treasury history. No verified contract mapping or point-in-time revision archive.</p></div>':
+    summary('Treasury history pending','The model needs a sufficient series of dated releases.');
+}
 function researchView() {
   const study=sources.find(x=>x.id==='seismic')?.study;
   const background='<div class="lab-body"><p>Market City compares independent forecasts against a market midpoint and an external baseline. The paper protocol evaluates later quoted depth, fees, adverse price moves and capital carry on separate dates.</p><p>Source contributions are measured on matched outcomes. Historical archive results and prospective paper evidence carry different labels.</p></div>';
   return heading('METHODS & EVIDENCE','Research laboratory','Forecast scoring, source provenance and paper economics.')+
+    section('ATMOSPHERIC MODELS','Weather threshold probabilities',liveWeather()+
+      '<div class="lab-body"><p>Each model trajectory is evaluated over its complete hourly window. The resulting member frequency is uncalibrated and concerns a forecast grid point.</p>'+
+      external('https://open-meteo.com/en/docs/ensemble-api','NOAA GFS ensemble via Open-Meteo')+'</div>')+
+    section('MACRO FORECASTS','Treasury cash balance model',liveEconomics())+
     section('FRAMEWORK','Testing for incremental value',background)+
     section('OPEN-DATA MODEL','Global seismic occurrence',study?'<div class="lab-body"><p>Chance of at least one M5.5+ earthquake worldwide during the next UTC calendar day, starting '+h(at(study.starts))+'.</p>'+
       '<div class="lab-stats"><span>Recency-weighted model <strong>'+pct(study.estimate)+'</strong></span><span>Equal-weight control <strong>'+pct(study.baseline)+'</strong></span><span>Catalog timestamp <strong>'+h(at(study.at))+'</strong></span></div>'+
@@ -76,7 +94,7 @@ function overview() {
     '<div class="metrics"><a class="metric" href="#markets"><div>Research desks</div><strong>'+desks.length+'</strong><small>Cross-category source guide</small></a>'+
     '<a class="metric" href="#sources"><div>Fresh independent feeds</div><strong>'+sources.filter(row=>row.status==='Fresh').length+'<small> / '+feeds.length+'</small></strong><small>Direct from source publishers</small></a>'+
     '<a class="metric" href="#picks"><div>Qualifying picks</div><strong>0</strong><small>Licensed quote feed pending</small></a>'+
-    '<a class="metric" href="#lab"><div>Forecast evaluations</div><strong>1</strong><small>Independent model on this site</small></a></div>'+
+    '<a class="metric" href="#lab"><div>Forecast evaluations</div><strong>3</strong><small>Independent research lanes</small></a></div>'+
     '<div class="dashgrid">'+section('SOURCE MONITOR','Independent indicators',plotCard(chartId))+
     section('MARKET ACCESS','Official listings','<div class="lab-body"><p>Open Kalshi for current prices, contract rules and settlement. The Market Explorer links market categories and supporting public sources.</p>'+
     '<div class="hero-actions"><a class="button" href="#markets">Open explorer</a>'+external('https://kalshi.com/','Open Kalshi')+'</div></div>')+'</div>';
@@ -137,8 +155,17 @@ document.addEventListener('submit',event=>{
     external(base+'markets/trades?'+new URLSearchParams({ticker,limit:'20'}),'Recent public trades')+
     external(base+'historical/markets/'+contract,'Historical market and result')+'</div>';
 });
+async function refreshWeather() {
+  if(Date.now()-weatherChecked<60*60_000) return;
+  weatherChecked=Date.now();
+  try {
+    weatherReadings=await weatherOdds();
+    if(board()==='lab') render();
+  }catch { weatherChecked=Date.now()-55*60_000; }
+}
 async function refresh() {
   if(document.hidden) return;
+  void refreshWeather();
   sources=await refreshFeeds();
   seen=Date.now();
   updateTop();
