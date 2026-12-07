@@ -5,24 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Independent, read-only event-market research and official-source intelligence.">
 <meta name="theme-color" content="#101419">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.weather.gov https://earthquake.usgs.gov https://services.swpc.noaa.gov https://api.fiscaldata.treasury.gov https://ensemble-api.open-meteo.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.weather.gov https://earthquake.usgs.gov https://services.swpc.noaa.gov https://api.fiscaldata.treasury.gov https://ensemble-api.open-meteo.com https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Market City Intelligence</title>
 <link rel="stylesheet" href="./style.css">
-<link rel="stylesheet" href="./release.css">
-<script type="module" src="./dashboard.js?v=20261207-feed"></script>
+<link rel="stylesheet" href="./release.css?v=picks-1">
+<script type="module" src="./dashboard.js?v=picks-1"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="mast">
-  <a class="brand" href="#overview"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><span>MARKET CITY<small>INTELLIGENCE</small></span></a>
+  <a class="brand" href="#picks"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><span>MARKET CITY<small>INTELLIGENCE</small></span></a>
   <nav aria-label="Main navigation">
-    <a href="#overview">Overview</a><a href="#markets">Markets</a><a href="#picks">Research picks</a><a href="#lab">Research lab</a><a href="#sources">Sources</a>
+    <a href="#picks">Top picks</a><a href="#categories">Categories</a><a href="#odds">Live odds</a><a href="#history">Historical results</a>
   </nav>
-  <span id="health" class="pill" aria-live="polite"><span class="dot muted"></span> Loading feeds</span>
+  
 </header>
-<div class="tape" id="tape" aria-label="Latest readings"></div>
+
 <main id="main" tabindex="-1"></main>
-<footer><span>MARKET CITY INTELLIGENCE</span><p>Independent research. Informational only. Market prices, contract terms, and settlement are maintained by their respective publisher.</p><a href="#sources">Evidence and data rights</a></footer>
+<footer><span>MARKET CITY INTELLIGENCE</span><p>Independent research. Informational only. Market prices, contract terms, and settlement are maintained by their respective publisher.</p><a href="#lab">Advanced research</a><a href="#sources">Data sources</a></footer>
 <noscript>JavaScript is required to retrieve independent public observations. <a href="https://kalshi.com/">Explore the official exchange.</a></noscript>
 </body>
 </html>

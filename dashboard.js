@@ -10,16 +10,16 @@ const at=value=>Number.isFinite(Date.parse(value))?format.format(new Date(value)
 const pct=value=>Number.isFinite(value)?(100*value).toFixed(1)+'%':'—';
 const valueOf=row=>row.desk==='Weather'?row.series?.[0]?.value:row.series?.at(-1)?.value;
 const number=(n,unit)=>Number.isFinite(n)?new Intl.NumberFormat('en',{maximumFractionDigits:2}).format(n)+(unit==='°F'?'':' ')+unit:'—';
-const external=(url,label)=>'<a class="out" href="'+h(url)+'" target="_blank" rel="noopener noreferrer">'+h(label)+'</a>';
+const external=(url,label)=>typeof url==='string'&&url.startsWith('https://')?'<a class="out" href="'+h(url)+'" target="_blank" rel="noopener noreferrer">'+h(label)+'</a>':'';
 const pill=(value,kind='')=>'<span class="tag '+kind+'">'+h(value)+'</span>';
 const section=(label,title,body)=>'<section class="panel"><header class="panel-heading"><div><div class="eyebrow">'+label+'</div><h2>'+title+'</h2></div></header>'+body+'</section>';
 const heading=(label,title,detail)=>'<header class="pageheading"><div class="eyebrow">'+label+'</div><h1>'+title+'</h1><p>'+detail+'</p></header>';
 const summary=(title,body)=>'<div class="empty"><span aria-hidden="true">◎</span><div><strong>'+title+'</strong><p>'+body+'</p></div></div>';
-const board=()=>location.hash.slice(1)||'overview';
-const titles={overview:'Overview',markets:'Markets',picks:'Research picks',lab:'Research lab',sources:'Sources'};
+const board=()=>({overview:'picks',markets:'odds'}[location.hash.slice(1)]??(location.hash.slice(1)||'picks'));
+const titles={picks:'Top picks',categories:'Categories',odds:'Live odds',history:'Historical results',lab:'Advanced research',sources:'Sources'};
 let sources=feeds.map(row=>({...row,status:'Loading'}));
 let chartId='nyc';
-let seen=null, weatherReadings=[], weatherChecked=0, marketRows=[];
+let weatherReadings=[], weatherChecked=0, category='All', tier='All', feed=null, feedError=false, fetchingFeed=false;
 
 function plotCard(id) {
   const row=sources.find(source=>source.id===id);
@@ -45,23 +45,89 @@ function marketView() {
       '<button class="button" type="submit">Find official data</button></form><div id="market-link" class="market-result">'+external('https://kalshi.com/','Browse all categories on Kalshi')+'</div>')+
     section('COVERAGE','Research desks','<div class="filters"><label><span>Filter desks</span><input id="filter-desks" type="search" placeholder="Weather, sports, energy…"></label></div>'+deskCards());
 }
-const currentMarkets=()=>marketRows.filter(row=>Date.parse(row.expiresAt)>Date.now());
-const cents=value=>number(value*100,'¢');
+const cents=value=>Number.isFinite(value)?new Intl.NumberFormat('en',{maximumFractionDigits:2}).format(value*100)+'¢':'—';
+const currentMarkets=()=>feed?.rows?.filter(row=>Date.parse(row.expiresAt)>Date.now())??[];
+const names=[...desks.map(row=>row.name),'Energy and commodities','World events','Mentions','Elections','Multivariate'];
+function categoryFor(value) {
+  const label=String(value??'');
+  if(/prop/i.test(label)) return 'Sports player props';
+  if(/sport/i.test(label)) return 'Sports game lines';
+  if(/crypto/i.test(label)) return 'Cryptocurrency';
+  if(/climate|weather/i.test(label)) return 'Weather';
+  if(/econom/i.test(label)) return 'Economics';
+  if(/politic/i.test(label)) return 'Politics';
+  if(/financ/i.test(label)) return 'Financial markets';
+  if(/multivariate|combo/i.test(label)) return 'Multivariate';
+  if(/world|international/i.test(label)) return 'World events';
+  if(/compan/i.test(label)) return 'Business';
+  if(/energy|commodit/i.test(label)) return 'Energy';
+  return label||'Other markets';
+}
+function timeLeft(stamp) {
+  const minutes=Math.max(0,Math.floor((Date.parse(stamp)-Date.now())/60000));
+  if(!Number.isFinite(minutes)) return '';
+  if(minutes<1) return 'Under 1 minute left';
+  if(minutes<60) return minutes+'m left';
+  if(minutes<1440) return Math.floor(minutes/60)+'h '+minutes%60+'m left';
+  return Math.floor(minutes/1440)+'d '+Math.floor(minutes%1440/60)+'h left';
+}
+function statusLine() {
+  const timestamp=feed?.generatedAt;
+  const state=!feed?'Checking feed':feedError?'Feed refresh failed':feed.coverage?.state==='connected'?'Market feed connected':'Market feed unavailable';
+  const fresh=feed?.coverage?.state==='connected'&&!feedError&&Date.now()-Date.parse(timestamp)<360000;
+  return '<div class="pick-status"><span class="dot '+(fresh?'':'muted')+'"></span><strong>'+h(state)+'</strong>'+
+    (timestamp?'<span>Last update '+h(at(timestamp))+'</span>':'')+'</div>';
+}
+function filterChoices() {
+  const options=['All',...new Set([...names,...currentMarkets().map(row=>categoryFor(row.category))])];
+  const quick=['All','Sports game lines','Sports player props','Cryptocurrency','Weather','Economics'];
+  return '<div class="pick-filters"><div class="quick-filters" aria-label="Popular categories">'+quick.map(item=>
+    '<button type="button" class="filter-chip" data-choose="'+h(item)+'" aria-pressed="'+(item===category)+'">'+h(item==='Sports game lines'?'Sports':item==='Sports player props'?'Player props':item==='Cryptocurrency'?'Crypto':item)+'</button>').join('')+
+    '</div><div class="filter-selects"><label>Category<select id="pick-category">'+options.map(item=>'<option'+(category===item?' selected':'')+'>'+h(item)+'</option>').join('')+
+    '</select></label><label>Evidence<select id="pick-tier">'+['All','Independently validated','Exploratory'].map(item=>
+      '<option'+(tier===item?' selected':'')+'>'+h(item)+'</option>').join('')+'</select></label></div></div>';
+}
 function marketPicks() {
-  const active=currentMarkets();
-  return active.length?'<div class="pick-grid">'+active.map(row=>'<article class="pick"><div class="pick-head">'+
-    pill(row.tier,row.tier==='Independently validated'?'good':'warn')+pill(row.side)+'</div><h3>'+h(row.title)+'</h3><div class="pick-meta">'+
-    h(row.category)+' · '+h(row.ticker)+' · quote '+h(at(row.quoteAt))+'</div><dl class="pick-stats"><div><dt>Quoted ask</dt><dd>'+h(cents(row.price))+
-    '</dd></div><div><dt>Independent fair odds</dt><dd>'+pct(row.fair)+'</dd></div><div><dt>Conservative stressed edge</dt><dd>'+h(cents(row.stressEdge))+
-    '</dd></div></dl><p class="pick-meta">Estimated fee '+h(cents(row.fee))+' · '+h(row.depth)+' displayed · model range '+pct(row.low)+'–'+pct(row.high)+
-    '</p><div class="sources-links">'+external(row.marketUrl,'Official market')+row.sources.map(source=>external(source.url,source.label)).join('')+'</div></article>').join('')+'</div>':
-    summary('No market-specific picks are available','Live quote display on this site requires redistribution rights. Use Market Explorer to view live prices on Kalshi.')+
-    '<div class="market-result"><a class="button accent" href="#markets">Explore official markets</a></div>';
+  const active=currentMarkets().filter(row=>(category==='All'||categoryFor(row.category)===category)&&(tier==='All'||row.tier===tier));
+  if(!active.length){
+    const available=feed?.coverage?.state==='connected';
+    const text=!feed?'Checking for current research ideas.':!available?
+      'The site is waiting for a market-data source cleared for public display. You can still browse official markets and prices.':
+      feedError?'The latest refresh failed and older quotes have expired.':'No fresh ideas meet the evidence and pricing criteria for this view.';
+    return '<div class="picks-empty"><div class="empty-mark" aria-hidden="true">◎</div><h2>'+(feed?'No qualifying picks'+(category==='All'?'':' in '+h(category)):'Checking for picks')+
+      '</h2><p>'+text+'</p><a class="button accent" href="#odds">See live odds</a></div>';
+  }
+  return '<div class="pick-grid public-picks">'+active.map(row=>'<article class="pick public-pick"><div class="pick-head">'+
+    pill(row.tier,row.tier==='Independently validated'?'good':'warn')+'<span class="pick-countdown" data-close="'+h(row.closeAt)+'">'+h(timeLeft(row.closeAt))+
+    '</span></div><div class="pick-identity"><h2>'+h(row.title)+'</h2><span class="side '+(row.side==='YES'?'yes':'no')+'">'+h(row.side)+'</span></div>'+
+    '<p class="pick-meta">'+h(categoryFor(row.category))+' · '+h(row.ticker)+'</p><dl class="pick-stats public-stats"><div><dt>Current ask</dt><dd>'+cents(row.price)+
+    '</dd></div><div><dt>Our odds</dt><dd>'+pct(row.fair)+'</dd></div><div><dt>After-fee edge</dt><dd>'+cents(row.edge)+
+    '</dd></div><div><dt>Max entry</dt><dd>'+cents(row.maxPrice)+'</dd></div></dl>'+
+    '<p class="pick-why">'+h(row.explanation)+'</p><p class="pick-meta">Confidence: '+h(row.confidence)+' · '+h(row.evidenceCount)+
+    ' evidence groups · '+h(row.depth)+' shown at '+h(at(row.quoteAt))+'</p><details><summary>Source evidence</summary><div class="sources-links">'+
+    row.sources.map(source=>external(source.url,source.label)).join('')+'</div></details>'+
+    '<a class="button accent inspect-market" href="'+h(row.marketUrl?.startsWith('https://kalshi.com/')?row.marketUrl:'https://kalshi.com/')+'" target="_blank" rel="noopener noreferrer">Inspect market</a></article>').join('')+'</div>';
 }
 function picksView() {
-  return heading('MARKET-SPECIFIC RESEARCH','Research picks','Paper research with an exact contract match, price, source and stated uncertainty.')+
-    section('CURRENT STATUS','Kalshi recommendations',marketPicks())+
-    section('EVIDENCE TIERS','How ideas are classified','<dl class="provenance levels"><div><dt>Exploratory</dt><dd>Mapped idea with timestamped evidence and prospective validation pending.</dd></div><div><dt>High probability</dt><dd>High estimated outcome probability. Expected value depends on the executable price.</dd></div><div><dt>Potential positive EV</dt><dd>Price and fees fit inside a conservative probability bound under stated assumptions.</dd></div><div><dt>Independently validated</dt><dd>Separate forecast and later-quote economic cohorts meet prespecified criteria.</dd></div></dl>');
+  return '<div class="picks-wrap">'+heading('MARKET CITY INTELLIGENCE','Top picks','Independent odds and the price we’d consider. Paper research only.')+
+    statusLine()+filterChoices()+'<div id="pick-list">'+marketPicks()+'</div></div>';
+}
+function categoriesView() {
+  return heading('MARKET BROWSER','Categories','Find research ideas by market type.')+
+    '<div class="source-grid category-grid">'+[...new Set([...names,...currentMarkets().map(row=>categoryFor(row.category))])].map(name=>'<button class="source-card category-button" type="button" data-category-page="'+h(name)+
+    '"><strong>'+h(name)+'</strong><small>'+currentMarkets().filter(row=>categoryFor(row.category)===name).length+' current ideas</small></button>').join('')+'</div>';
+}
+function historyView() {
+  const records=feed?.history??[];
+  const totals=feed?.summary;
+  const aggregate=totals?.settled?'<div class="metrics history-metrics"><div class="metric"><div>Settled</div><strong>'+h(totals.settled)+
+    '</strong></div><div class="metric"><div>Wins</div><strong>'+h(totals.wins)+'</strong></div><div class="metric"><div>Losses</div><strong>'+
+    h(totals.losses??totals.settled-totals.wins)+'</strong></div><div class="metric"><div>Paper net</div><strong>$'+h(totals.net.toFixed(2))+'</strong></div></div>':'';
+  return heading('PAPER RESEARCH','Historical results','Official outcomes and hypothetical after-fee results for recorded picks.')+aggregate+
+    section('SETTLED MARKET PICKS','Results',records.length?'<div class="source-grid">'+records.map(row=>'<article class="source-card"><h3>'+
+      h(row.title)+'</h3><p>Suggested '+h(row.side)+' · Settled '+h(row.result)+' · '+h(at(row.settledAt))+'</p><strong>'+
+      h((row.net<0?'−$':'$')+Math.abs(row.net).toFixed(2))+'</strong></article>').join('')+'</div>':
+      summary('No settled public records','Recorded results will include losing as well as winning ideas.'));
 }
 function liveWeather() {
   return weatherReadings.length?'<div class="source-grid">'+weatherReadings.map(row=>'<article class="source-card"><h3>'+h(row.city)+'</h3><p>'+
@@ -98,23 +164,6 @@ function sourcesView() {
     external('https://docs.kalshi.com/getting_started/quick_start_market_data','Market API documentation')+external('https://docs.kalshi.com/getting_started/historical_data','Historical market data')+
     external('https://kalshi-public-docs.s3.amazonaws.com/Kalshi-Developer-Agreement.pdf','Developer Agreement')+'</div></div>');
 }
-function overview() {
-  return '<section class="hero"><div class="hero-pattern" aria-hidden="true"></div><div class="hero-copy"><div class="eyebrow hero-kicker"><span></span> INDEPENDENT EVENT RESEARCH</div>'+
-    '<h1>Market City<span>.</span><br>Intelligence</h1><p>Follow the evidence behind event markets. Explore official listings, independent sources, and prospective research.</p>'+
-    '<div class="hero-actions"><a class="button accent" href="#markets">Explore markets</a><a class="button" href="#picks">Research picks</a></div></div></section>'+
-    '<div class="metrics"><a class="metric" href="#markets"><div>Research desks</div><strong>'+desks.length+'</strong><small>Cross-category source guide</small></a>'+
-    '<a class="metric" href="#sources"><div>Fresh independent feeds</div><strong>'+sources.filter(row=>row.status==='Fresh').length+'<small> / '+feeds.length+'</small></strong><small>Direct from source publishers</small></a>'+
-    '<a class="metric" href="#picks"><div>Qualifying picks</div><strong>'+currentMarkets().length+'</strong><small>Licensed and within quote window</small></a>'+
-    '<a class="metric" href="#lab"><div>Forecast evaluations</div><strong>3</strong><small>Independent research lanes</small></a></div>'+
-    '<div class="dashgrid">'+section('SOURCE MONITOR','Independent indicators',plotCard(chartId))+
-    section('MARKET ACCESS','Official listings','<div class="lab-body"><p>Open Kalshi for current prices, contract rules and settlement. The Market Explorer links market categories and supporting public sources.</p>'+
-    '<div class="hero-actions"><a class="button" href="#markets">Open explorer</a>'+external('https://kalshi.com/','Open Kalshi')+'</div></div>')+'</div>';
-}
-function updateTop() {
-  const healthy=sources.filter(row=>row.status==='Fresh').length;
-  document.querySelector('#health').innerHTML='<span class="dot '+(healthy?'':'muted')+'"></span> '+(seen?healthy+' feeds fresh':'Loading feeds');
-  document.querySelector('#tape').innerHTML=sources.filter(x=>x.desk!=='Science').map(row=>'<a href="#sources"><span class="tape-name">'+h(row.title)+'</span><strong>'+h(number(valueOf(row),row.unit))+'</strong></a>').join('');
-}
 function drawChart() {
   const canvas=document.querySelector('#source-chart');
   const data=sources.find(row=>row.id===chartId)?.series;
@@ -139,16 +188,31 @@ function drawChart() {
   c.strokeStyle='#72efbe';c.lineWidth=2;c.stroke();
 }
 function render() {
-  const page=board(),views={overview,markets:marketView,picks:picksView,lab:researchView,sources:sourcesView};
+  const page=board(),views={picks:picksView,categories:categoriesView,odds:marketView,history:historyView,lab:researchView,sources:sourcesView};
   const links=document.querySelectorAll('.mast nav a');
   links.forEach(a=>a.toggleAttribute('aria-current',a.hash==='#'+page));
-  document.title='Market City Intelligence · '+(titles[page]??titles.overview);
-  mount.innerHTML=(Object.hasOwn(views,page)?views[page]:overview)();
+  document.title='Market City Intelligence · '+(titles[page]??titles.picks);
+  mount.innerHTML=(Object.hasOwn(views,page)?views[page]:picksView)();
   drawChart();
 }
 window.addEventListener('hashchange',()=>{render();mount.focus({preventScroll:true});window.scrollTo(0,0);});
 window.addEventListener('resize',drawChart);
-document.addEventListener('change',event=>{if(event.target.id==='chart-select'){chartId=event.target.value;render();document.querySelector('#chart-select')?.focus();}});
+document.addEventListener('change',event=>{
+  const id=event.target.id;
+  if(id==='chart-select') chartId=event.target.value;
+  else if(id==='pick-category') category=event.target.value;
+  else if(id==='pick-tier') tier=event.target.value;
+  else return;
+  render();
+  document.getElementById(id)?.focus();
+});
+document.addEventListener('click',event=>{
+  const choice=event.target.closest('[data-choose],[data-category-page]');
+  if(!choice) return;
+  category=choice.dataset.choose??choice.dataset.categoryPage;
+  if(choice.dataset.categoryPage) location.hash='#picks';
+  else {render();document.querySelector('[aria-pressed="true"]')?.focus();}
+});
 document.addEventListener('input',event=>{
   if(event.target.id==='filter-desks') for(const row of document.querySelectorAll('[data-name]')) row.hidden=!row.dataset.name.includes(event.target.value.trim().toLowerCase());
 });
@@ -174,27 +238,39 @@ async function refreshWeather() {
     if(board()==='lab') render();
   }catch { weatherChecked=Date.now()-55*60_000; }
 }
+const relay='https://api.github.com/repos/blaneweiblen/market-city-intelligence/contents/research-feed.json?ref=feed-data';
 async function refreshMarketFeed() {
+  if(fetchingFeed||document.hidden) return;
+  fetchingFeed=true;
   try {
-    const response=await fetch('./research-feed.json',{credentials:'omit',cache:'no-cache',signal:AbortSignal.timeout(5000)});
-    if (!response.ok) return;
-    const data=await response.json();
-    if(data.schema===1&&Array.isArray(data.rows)) marketRows=data.rows;
-    if(board()==='picks') render();
+    const response=await fetch(relay,{headers:{Accept:'application/vnd.github.raw+json'},credentials:'omit',cache:'no-cache',signal:AbortSignal.timeout(6000)});
+    if(!response.ok) throw Error('Unavailable');
+    const next=await response.json();
+    if(next.schema!==1||!Array.isArray(next.rows)) throw Error('Unexpected format');
+    feed=next;feedError=false;
   } catch {
-    // An expired snapshot is excluded even if the host is temporarily unavailable.
+    feedError=true;
+  } finally {
+    fetchingFeed=false;
+    if(['picks','history','categories'].includes(board())) render();
   }
 }
-async function refresh() {
-  if(document.hidden) return;
-  void refreshWeather();
-  void refreshMarketFeed();
+async function refreshAdvanced() {
+  if(document.hidden||!['lab','sources'].includes(board())) return;
+  if(board()==='lab') void refreshWeather();
   sources=await refreshFeeds();
-  seen=Date.now();
-  updateTop();
-  if(board()!=='markets'&&document.activeElement?.id!=='chart-select') render();
+  if(['lab','sources'].includes(board())) render();
 }
+window.addEventListener('hashchange',()=>void refreshAdvanced());
 render();
-void refresh();
-setInterval(refresh,60_000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden) void refresh();});
+void refreshMarketFeed();
+void refreshAdvanced();
+setInterval(refreshMarketFeed,90000);
+setInterval(refreshAdvanced,60000);
+setInterval(()=>{
+  const pickList=document.querySelector('#pick-list');
+  if(pickList&&pickList.querySelectorAll('.public-pick').length!==currentMarkets().filter(row=>
+    (category==='All'||categoryFor(row.category)===category)&&(tier==='All'||row.tier===tier)).length) pickList.innerHTML=marketPicks();
+  for(const node of document.querySelectorAll('[data-close]')) node.textContent=timeLeft(node.dataset.close);
+},10000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden) void refreshAdvanced();});
