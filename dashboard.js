@@ -19,7 +19,7 @@ const board=()=>location.hash.slice(1)||'overview';
 const titles={overview:'Overview',markets:'Markets',picks:'Research picks',lab:'Research lab',sources:'Sources'};
 let sources=feeds.map(row=>({...row,status:'Loading'}));
 let chartId='nyc';
-let seen=null, weatherReadings=[], weatherChecked=0;
+let seen=null, weatherReadings=[], weatherChecked=0, marketRows=[];
 
 function plotCard(id) {
   const row=sources.find(source=>source.id===id);
@@ -45,11 +45,22 @@ function marketView() {
       '<button class="button" type="submit">Find official data</button></form><div id="market-link" class="market-result">'+external('https://kalshi.com/','Browse all categories on Kalshi')+'</div>')+
     section('COVERAGE','Research desks','<div class="filters"><label><span>Filter desks</span><input id="filter-desks" type="search" placeholder="Weather, sports, energy…"></label></div>'+deskCards());
 }
+const currentMarkets=()=>marketRows.filter(row=>Date.parse(row.expiresAt)>Date.now());
+const cents=value=>number(value*100,'¢');
+function marketPicks() {
+  const active=currentMarkets();
+  return active.length?'<div class="pick-grid">'+active.map(row=>'<article class="pick"><div class="pick-head">'+
+    pill(row.tier,row.tier==='Independently validated'?'good':'warn')+pill(row.side)+'</div><h3>'+h(row.title)+'</h3><div class="pick-meta">'+
+    h(row.category)+' · '+h(row.ticker)+' · quote '+h(at(row.quoteAt))+'</div><dl class="pick-stats"><div><dt>Quoted ask</dt><dd>'+h(cents(row.price))+
+    '</dd></div><div><dt>Independent fair odds</dt><dd>'+pct(row.fair)+'</dd></div><div><dt>Conservative stressed edge</dt><dd>'+h(cents(row.stressEdge))+
+    '</dd></div></dl><p class="pick-meta">Estimated fee '+h(cents(row.fee))+' · '+h(row.depth)+' displayed · model range '+pct(row.low)+'–'+pct(row.high)+
+    '</p><div class="sources-links">'+external(row.marketUrl,'Official market')+row.sources.map(source=>external(source.url,source.label)).join('')+'</div></article>').join('')+'</div>':
+    summary('No market-specific picks are available','Live quote display on this site requires redistribution rights. Use Market Explorer to view live prices on Kalshi.')+
+    '<div class="market-result"><a class="button accent" href="#markets">Explore official markets</a></div>';
+}
 function picksView() {
   return heading('MARKET-SPECIFIC RESEARCH','Research picks','Paper research with an exact contract match, price, source and stated uncertainty.')+
-    section('CURRENT STATUS','Kalshi recommendations',summary('No market-specific picks are available',
-      'Live quote display on this site requires redistribution rights. Use Market Explorer to view live prices on Kalshi.')+
-      '<div class="market-result"><a class="button accent" href="#markets">Explore official markets</a></div>')+
+    section('CURRENT STATUS','Kalshi recommendations',marketPicks())+
     section('EVIDENCE TIERS','How ideas are classified','<dl class="provenance levels"><div><dt>Exploratory</dt><dd>Mapped idea with timestamped evidence and prospective validation pending.</dd></div><div><dt>High probability</dt><dd>High estimated outcome probability. Expected value depends on the executable price.</dd></div><div><dt>Potential positive EV</dt><dd>Price and fees fit inside a conservative probability bound under stated assumptions.</dd></div><div><dt>Independently validated</dt><dd>Separate forecast and later-quote economic cohorts meet prespecified criteria.</dd></div></dl>');
 }
 function liveWeather() {
@@ -93,7 +104,7 @@ function overview() {
     '<div class="hero-actions"><a class="button accent" href="#markets">Explore markets</a><a class="button" href="#picks">Research picks</a></div></div></section>'+
     '<div class="metrics"><a class="metric" href="#markets"><div>Research desks</div><strong>'+desks.length+'</strong><small>Cross-category source guide</small></a>'+
     '<a class="metric" href="#sources"><div>Fresh independent feeds</div><strong>'+sources.filter(row=>row.status==='Fresh').length+'<small> / '+feeds.length+'</small></strong><small>Direct from source publishers</small></a>'+
-    '<a class="metric" href="#picks"><div>Qualifying picks</div><strong>0</strong><small>Licensed quote feed pending</small></a>'+
+    '<a class="metric" href="#picks"><div>Qualifying picks</div><strong>'+currentMarkets().length+'</strong><small>Licensed and within quote window</small></a>'+
     '<a class="metric" href="#lab"><div>Forecast evaluations</div><strong>3</strong><small>Independent research lanes</small></a></div>'+
     '<div class="dashgrid">'+section('SOURCE MONITOR','Independent indicators',plotCard(chartId))+
     section('MARKET ACCESS','Official listings','<div class="lab-body"><p>Open Kalshi for current prices, contract rules and settlement. The Market Explorer links market categories and supporting public sources.</p>'+
@@ -163,9 +174,21 @@ async function refreshWeather() {
     if(board()==='lab') render();
   }catch { weatherChecked=Date.now()-55*60_000; }
 }
+async function refreshMarketFeed() {
+  try {
+    const response=await fetch('./research-feed.json',{credentials:'omit',cache:'no-cache',signal:AbortSignal.timeout(5000)});
+    if (!response.ok) return;
+    const data=await response.json();
+    if(data.schema===1&&Array.isArray(data.rows)) marketRows=data.rows;
+    if(board()==='picks') render();
+  } catch {
+    // An expired snapshot is excluded even if the host is temporarily unavailable.
+  }
+}
 async function refresh() {
   if(document.hidden) return;
   void refreshWeather();
+  void refreshMarketFeed();
   sources=await refreshFeeds();
   seen=Date.now();
   updateTop();
